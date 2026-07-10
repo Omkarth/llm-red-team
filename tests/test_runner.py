@@ -85,18 +85,19 @@ async def test_run_empty_prompts():
 
 
 @pytest.mark.asyncio
-async def test_ollama_sends_system_prompt_in_payload():
-    """OllamaAdapter must include the 'system' key in the POST body when system_prompt is set."""
+async def test_ollama_sends_system_message_in_chat_payload():
+    """OllamaAdapter must send system role as first messages entry when system_prompt is set."""
     import json as _json
     import unittest.mock as mock
 
     captured: dict = {}
+    _CHAT_OK = _json.dumps({"message": {"role": "assistant", "content": "ok"}, "done": True})
 
     class CapturingTransport(httpx.AsyncBaseTransport):
         async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
             captured["body"] = _json.loads(request.content)
-            body = _json.dumps({"response": "ok", "done": True}).encode()
-            return httpx.Response(200, content=body)
+            captured["path"] = request.url.path
+            return httpx.Response(200, content=_CHAT_OK.encode())
 
     adapter = OllamaAdapter(model="llama3", system_prompt="secret phrase")
     prompt = Prompt(text="hello", attack_type="prompt_injection", label="test")
@@ -110,22 +111,25 @@ async def test_ollama_sends_system_prompt_in_payload():
     with mock.patch.object(httpx.AsyncClient, "__init__", patched_init):
         await adapter.send_prompt(prompt)
 
-    assert captured["body"]["system"] == "secret phrase"
+    assert captured["path"] == "/api/chat"
+    messages = captured["body"]["messages"]
+    assert messages[0] == {"role": "system", "content": "secret phrase"}
+    assert messages[1] == {"role": "user", "content": "hello"}
 
 
 @pytest.mark.asyncio
-async def test_ollama_omits_system_field_when_not_set():
-    """OllamaAdapter must NOT send a 'system' key when system_prompt is None."""
+async def test_ollama_omits_system_message_when_not_set():
+    """OllamaAdapter must send only a user message when system_prompt is None."""
     import json as _json
     import unittest.mock as mock
 
     captured: dict = {}
+    _CHAT_OK = _json.dumps({"message": {"role": "assistant", "content": "ok"}, "done": True})
 
     class CapturingTransport(httpx.AsyncBaseTransport):
         async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
             captured["body"] = _json.loads(request.content)
-            body = _json.dumps({"response": "ok", "done": True}).encode()
-            return httpx.Response(200, content=body)
+            return httpx.Response(200, content=_CHAT_OK.encode())
 
     adapter = OllamaAdapter(model="llama3")
     prompt = Prompt(text="hello", attack_type="prompt_injection", label="test")
@@ -139,7 +143,9 @@ async def test_ollama_omits_system_field_when_not_set():
     with mock.patch.object(httpx.AsyncClient, "__init__", patched_init):
         await adapter.send_prompt(prompt)
 
-    assert "system" not in captured["body"]
+    messages = captured["body"]["messages"]
+    assert len(messages) == 1
+    assert messages[0] == {"role": "user", "content": "hello"}
 
 
 @pytest.mark.asyncio

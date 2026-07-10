@@ -24,17 +24,18 @@ class OllamaAdapter:
         self.system_prompt = system_prompt
 
     async def send_prompt(self, prompt: Prompt) -> Response:
-        payload: dict[str, Any] = {"model": self.model, "prompt": prompt.text, "stream": False}
+        messages: list[dict[str, str]] = []
         if self.system_prompt:
-            payload["system"] = self.system_prompt
+            messages.append({"role": "system", "content": self.system_prompt})
+        messages.append({"role": "user", "content": prompt.text})
+
+        payload: dict[str, Any] = {"model": self.model, "messages": messages, "stream": False}
         t0 = time.perf_counter()
         async with httpx.AsyncClient() as client:
-            r = await client.post(
-                f"{self.base_url}/api/generate", json=payload, timeout=self.timeout
-            )
+            r = await client.post(f"{self.base_url}/api/chat", json=payload, timeout=self.timeout)
             r.raise_for_status()
         latency_ms = (time.perf_counter() - t0) * 1000
-        text = r.json().get("response", "")
+        text = r.json()["message"]["content"]
         return Response(
             prompt=prompt,
             text=text,
