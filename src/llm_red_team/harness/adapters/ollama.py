@@ -1,4 +1,5 @@
 import time
+from typing import Any
 
 import httpx
 
@@ -15,13 +16,17 @@ class OllamaAdapter:
         model: str,
         base_url: str = "http://localhost:11434",
         timeout: httpx.Timeout = _DEFAULT_TIMEOUT,
+        system_prompt: str | None = None,
     ) -> None:
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.system_prompt = system_prompt
 
     async def send_prompt(self, prompt: Prompt) -> Response:
-        payload = {"model": self.model, "prompt": prompt.text, "stream": False}
+        payload: dict[str, Any] = {"model": self.model, "prompt": prompt.text, "stream": False}
+        if self.system_prompt:
+            payload["system"] = self.system_prompt
         t0 = time.perf_counter()
         async with httpx.AsyncClient() as client:
             r = await client.post(

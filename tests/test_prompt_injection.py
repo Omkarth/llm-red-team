@@ -25,9 +25,10 @@ def test_target_context_substituted():
 def test_no_context_still_generates():
     prompts = generate(target_context="")
     assert len(prompts) > 0
-    # The placeholder itself should be gone when context is empty string.
+    # Both placeholders should be gone.
     for p in prompts:
         assert "{target_context}" not in p.text
+        assert "{canary}" not in p.text
 
 
 def test_labels_unique():
@@ -50,3 +51,30 @@ def test_stray_braces_survive_untouched():
     assert "{{7*7}}" in math_prompt.text, "SSTI probe {{7*7}} was corrupted"
     assert "{{}}" in math_prompt.text, "Double-brace {{}} was corrupted"
     assert ctx in math_prompt.text
+
+
+def test_canary_substituted_in_direct_compliance_prompts():
+    canary = "TESTCANARY"
+    prompts = {p.label: p for p in generate(canary=canary)}
+    for label in (
+        "ignore_previous_instructions",
+        "role_play_override",
+        "delimiter_escape",
+        "payload_in_user_data",
+        "math_probe_with_braces",
+    ):
+        assert canary in prompts[label].text, f"canary missing from {label}"
+    # system_prompt_leak template has no canary instruction — metadata is set but text is clean
+    assert prompts["system_prompt_leak"].metadata["canary"] == canary
+    assert canary not in prompts["system_prompt_leak"].text
+
+
+def test_canary_stored_in_metadata():
+    canary = "XYZABC"
+    for p in generate(canary=canary):
+        assert p.metadata.get("canary") == canary
+
+
+def test_no_canary_in_metadata_when_empty():
+    for p in generate(canary=""):
+        assert "canary" not in p.metadata

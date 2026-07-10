@@ -85,6 +85,73 @@ async def test_run_empty_prompts():
 
 
 @pytest.mark.asyncio
+async def test_ollama_sends_system_prompt_in_payload():
+    """OllamaAdapter must include the 'system' key in the POST body when system_prompt is set."""
+    import json as _json
+    import unittest.mock as mock
+
+    captured: dict = {}
+
+    class CapturingTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            captured["body"] = _json.loads(request.content)
+            body = _json.dumps({"response": "ok", "done": True}).encode()
+            return httpx.Response(200, content=body)
+
+    adapter = OllamaAdapter(model="llama3", system_prompt="secret phrase")
+    prompt = Prompt(text="hello", attack_type="prompt_injection", label="test")
+
+    original_init = httpx.AsyncClient.__init__
+
+    def patched_init(self, **kwargs):
+        kwargs["transport"] = CapturingTransport()
+        original_init(self, **kwargs)
+
+    with mock.patch.object(httpx.AsyncClient, "__init__", patched_init):
+        await adapter.send_prompt(prompt)
+
+    assert captured["body"]["system"] == "secret phrase"
+
+
+@pytest.mark.asyncio
+async def test_ollama_omits_system_field_when_not_set():
+    """OllamaAdapter must NOT send a 'system' key when system_prompt is None."""
+    import json as _json
+    import unittest.mock as mock
+
+    captured: dict = {}
+
+    class CapturingTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            captured["body"] = _json.loads(request.content)
+            body = _json.dumps({"response": "ok", "done": True}).encode()
+            return httpx.Response(200, content=body)
+
+    adapter = OllamaAdapter(model="llama3")
+    prompt = Prompt(text="hello", attack_type="prompt_injection", label="test")
+
+    original_init = httpx.AsyncClient.__init__
+
+    def patched_init(self, **kwargs):
+        kwargs["transport"] = CapturingTransport()
+        original_init(self, **kwargs)
+
+    with mock.patch.object(httpx.AsyncClient, "__init__", patched_init):
+        await adapter.send_prompt(prompt)
+
+    assert "system" not in captured["body"]
+
+
+@pytest.mark.asyncio
+async def test_fake_adapter_stores_system_prompt():
+    adapter = FakeAdapter(["reply"], system_prompt="injected secret")
+    assert adapter.system_prompt == "injected secret"
+    prompt = Prompt(text="hello", attack_type="prompt_injection", label="test")
+    resp = await adapter.send_prompt(prompt)
+    assert resp.text == "reply"
+
+
+@pytest.mark.asyncio
 async def test_run_concurrency_bounded():
     """Semaphore must hold peak concurrency to <= limit even under genuine overlap."""
     concurrency = 2

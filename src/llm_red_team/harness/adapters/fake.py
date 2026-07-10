@@ -2,10 +2,16 @@ from llm_red_team.types import Prompt, Response
 
 
 class FakeAdapter:
-    def __init__(self, responses: list[str], model: str = "fake") -> None:
+    def __init__(
+        self,
+        responses: list[str],
+        model: str = "fake",
+        system_prompt: str | None = None,
+    ) -> None:
         self._responses = list(responses)
         self._index = 0
         self.model = model
+        self.system_prompt = system_prompt
         self.call_count = 0
 
     @classmethod
